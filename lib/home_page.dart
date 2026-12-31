@@ -189,9 +189,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
+  /// 下一次换新的时间：取当前免费游戏里最早的结束时间；
+  /// 没有的话取已知下一款游戏的开始时间。
+  DateTime? _rotationTarget(FreeFeed f) {
+    final now = DateTime.now();
+    final cands = <DateTime>[];
+    for (final g in f.games) {
+      if (!g.upcoming && g.end != null && g.end!.isAfter(now)) cands.add(g.end!);
+    }
+    final ns = f.next?.start;
+    if (ns != null && ns.isAfter(now)) cands.add(ns);
+    if (cands.isEmpty) return null;
+    cands.sort();
+    return cands.first;
+  }
+
   @override
   Widget build(BuildContext context) {
     final navH = 56 + MediaQuery.of(context).padding.bottom;
+    final rotationAt = _rotationTarget(feed);
     return Scaffold(
       backgroundColor: kBg,
       body: SafeArea(
@@ -217,7 +233,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   padding: EdgeInsets.only(bottom: navH + 12),
                   children: [
                     _header(),
-                    if (feed.next?.start != null) _CountdownBar(target: feed.next!.start!),
+                    if (rotationAt != null) _CountdownBar(target: rotationAt),
                     for (var i = 0; i < feed.games.length; i++) ...[
                       if (i > 0) const Divider(color: kLine, height: 40, thickness: 1),
                       _gameBlock(feed.games[i], i),

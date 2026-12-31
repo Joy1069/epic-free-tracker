@@ -225,7 +225,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       style: TextStyle(color: kDim2, fontSize: 12, height: 1.75)),
                   Text('· 各项比值都 ≥ 1.0：满足最低配置；有一项在 0.85–1.0 之间且没有更低项：勉强能跑；任一项 < 0.85：低于最低要求。',
                       style: TextStyle(color: kDim2, fontSize: 12, height: 1.75)),
-                  Text('· 只与「最低配置」比较，不比较推荐配置；配置要求来自 Steam 官方页（最多两个来源互为备援）。',
+                  Text('· 只与「最低配置」比较，不比较推荐配置；配置要求优先取 Epic 官方页，缺失时用 Steam 官方页兜底。',
                       style: TextStyle(color: kDim2, fontSize: 12, height: 1.75)),
                 ],
               ),
