@@ -1,0 +1,21 @@
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+ios/Pods/
+ios/.symlinks/
+android/.gradle/
+android/local.properties
+*.iml
+.idea/
+.DS_Store
+_platform_tmp/
+key.properties
+*.jks
+*.keystore
+
+# 本机构建日志（含本机工具链路径，不进仓库）
+build_log.txt
+build_split.log
+*.log

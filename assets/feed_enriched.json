@@ -1,0 +1,27 @@
+{
+  "generated_at": "2026-12-27T20:02:56.415430Z",
+  "source": "Epic freeGamesPromotions + Steam storesearch/appdetails/storepage",
+  "games": [
+    {
+      "title": "Monument Valley 3",
+      "title_zh": "纪念碑谷 3",
+      "epic_slug": "monument-valley-3-e8f642",
+      "active": true,
+      "steam_appid": 3132930,
+      "metacritic": null,
+      "review_pct": 93,
+      "review_desc": "特别好评",
+      "review_count": 1543,
+      "review_scope": "简体中文评测",
+      "min_req": {
+        "os": "Windows® 10 64-bit",
+        "cpu": "Intel Core i5",
+        "ram": 8,
+        "gpu": "GeForce GTX 460",
+        "dx": null,
+        "disk": "需要 1 GB 可用空间"
+      },
+      "rec_req": null
+    }
+  ]
+}

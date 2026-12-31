@@ -1,0 +1,56 @@
+name: build-android-apk
+
+# 触发方式：
+#   1) 推送 v 开头的标签（如 v1.0.3）→ 自动出包
+#   2) 在 Actions 页面点「Run workflow」→ 手动出包（用 main 分支最新代码）
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      # 只编 release、按 CPU 架构拆包（与本地构建口径一致，arm64 包约 19MB）
+      - name: Build APK (split per ABI)
+        run: flutter build apk --release --split-per-abi
+
+      # 手机装这个：arm64-v8a
+      - name: Upload arm64-v8a APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: epic-free-arm64-v8a-release
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      # 其余两种架构（老 32 位安卓机型 / 模拟器）备用
+      - name: Upload other ABI APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: epic-free-other-abis
+          path: |
+            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            build/app/outputs/flutter-apk/app-x86_64-release.apk
+          if-no-files-found: warn
+          retention-days: 90

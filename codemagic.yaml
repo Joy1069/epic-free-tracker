@@ -1,0 +1,37 @@
+# 没有 Mac / 不想装 Android Studio 时，用 Codemagic 云构建（免费额度够个人用）
+# 1) 把工程推到 GitHub 2) 在 codemagic.io 连上仓库 3) 选择下面的 workflow 运行
+workflows:
+  android-apk:
+    name: Android APK
+    instance_type: linux_x2
+    max_build_duration: 60
+    scripts:
+      - name: Setup platforms
+        script: bash tool/setup.sh
+      - name: Build APK
+        script: flutter build apk --release
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk
+
+  ios-ipa:
+    name: iOS IPA（需 Apple 开发者账号）
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: your_app_store_connect_key   # 在 Codemagic 后台添加 API Key 后改名
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.example.epicFree
+    scripts:
+      - name: Setup platforms
+        script: bash tool/setup.sh
+      - name: Set bundle id
+        script: |
+          cd ios && xcodebuild -project Runner.xcodeproj \
+            -target Runner PRODUCT_BUNDLE_IDENTIFIER=com.example.epicFree
+      - name: Build IPA
+        script: flutter build ipa --release --export-method app-store
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
