@@ -1,25 +1,25 @@
 {
-  "generated_at": "2026-12-27T20:02:56.415430Z",
+  "generated_at": "2026-12-31T13:41:20.531552Z",
   "source": "Epic freeGamesPromotions + Steam storesearch/appdetails/storepage",
   "games": [
     {
-      "title": "Monument Valley 3",
-      "title_zh": "纪念碑谷 3",
-      "epic_slug": "monument-valley-3-e8f642",
+      "title": "Another Crab's Treasure",
+      "title_zh": "蟹蟹寻宝奇遇",
+      "epic_slug": "another-crabs-treasure-643c46",
       "active": true,
-      "steam_appid": 3132930,
+      "steam_appid": 1887840,
       "metacritic": null,
-      "review_pct": 93,
+      "review_pct": 88,
       "review_desc": "特别好评",
-      "review_count": 1543,
+      "review_count": 4384,
       "review_scope": "简体中文评测",
       "min_req": {
-        "os": "Windows® 10 64-bit",
-        "cpu": "Intel Core i5",
-        "ram": 8,
-        "gpu": "GeForce GTX 460",
+        "os": "Windows 10 or newer",
+        "cpu": "2.5 GHz or faster",
+        "ram": 4,
+        "gpu": "Nvidia GTX 970 or equivalent",
         "dx": null,
-        "disk": "需要 1 GB 可用空间"
+        "disk": "需要 6 GB 可用空间"
       },
       "rec_req": null
     }
