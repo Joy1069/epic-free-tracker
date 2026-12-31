@@ -1,7 +1,7 @@
 name: epic_free
 description: "Epic 每日免费游戏判断器：看免费游戏、原价、评分与口碑关键词，并对比自己电脑能不能跑。"
 publish_to: 'none'
-version: 1.0.2+3
+version: 1.0.3+4
 
 environment:
   sdk: '>=3.0.0 <4.0.0'

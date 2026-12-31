@@ -752,12 +752,18 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  String _dataDate() {
+    final d = DateTime.tryParse(_store.generatedAt)?.toLocal();
+    if (d == null) return '';
+    return '预计算数据更新于 ${d.month}月${d.day}日。';
+  }
+
   Widget _footnote() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       child: Text(
         '媒体评分取 Metacritic；玩家好评率取 Steam 商店页（简体中文评测口径），'
-        '评分与好评率在打包前预先算好并随包内置，联网失败也能显示；原价取 Steam 国区标价。\n'
+        '评分与好评率在打包前预先算好并随包内置，联网失败也能显示；原价取 Steam 国区标价。${_dataDate()}\n'
         '配置要求以 Epic / Steam 官方页面为准；最低与推荐配置相同时只显示一份。\n'
         '本应用不发送任何通知或推送，只在你打开时展示；免费状态${feed.live ? "来自 Epic 实时接口" : "暂取内置快照"}。',
         style: TextStyle(color: kDim2, fontSize: 11, height: 1.8),

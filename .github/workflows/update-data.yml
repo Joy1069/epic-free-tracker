@@ -1,0 +1,119 @@
+name: update-free-games-data
+
+# 每天自动刷新预计算数据（中文名 / 配置要求 / 好评率 / 媒体评分）：
+#   1) 跑 tool/enrich.dart，从 Epic 限免列表 + Steam 抓最新数据
+#   2) 有实质变化（忽略只看数字变化的 review_count）才提交回 main
+#   3) 提交后自动构建并发布一个预发布包（tag: data-YYYYMMDD），手机下载即用
+# 没有变化就什么都不做，不产生提交、不产生构建。
+on:
+  schedule:
+    # 每天 00:30（北京时间）跑一次：Epic 限免每周四 00:00 换新，节假日神秘游戏每天换
+    - cron: '30 16 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-free-games-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+      date: ${{ steps.commit.outputs.date }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Refresh precomputed data
+        run: dart run tool/enrich.dart
+
+      # 好评数每天都在涨；只有这类数字变化时丢弃本次结果，
+      # 免得每天产生一次提交 + 一次 9 分钟的构建。
+      - name: Check for meaningful changes
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+
+          old = json.loads(subprocess.check_output(['git', 'show', 'HEAD:assets/feed_enriched.json']))
+          new = json.load(open('assets/feed_enriched.json', encoding='utf-8'))
+
+          def core(d):
+              d = json.loads(json.dumps(d))
+              d.pop('generated_at', None)
+              for g in d.get('games', []):
+                  g.pop('review_count', None)
+              return d
+
+          if core(old) == core(new):
+              subprocess.run(['git', 'checkout', '--', 'assets/feed_enriched.json'], check=True)
+              print('数据无实质变化，丢弃本次抓取结果')
+          else:
+              print('数据有变化，准备提交')
+          PY
+
+      - name: Commit and push
+        id: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/feed_enriched.json
+          echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "数据无变化，不提交。"
+          else
+            git commit -m "chore(data): 自动更新限免数据 $(date -u +%F)"
+            git push
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # 数据有变化才构建，发布为预发布（pre-release），不占用正式版本号的 "Latest"
+  build-data-release:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Build APK (split per ABI)
+        run: flutter build apk --release --split-per-abi
+
+      - name: Rename arm64 APK for release
+        run: cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "build/app/outputs/flutter-apk/epic-free-data-${{ needs.update.outputs.date }}-arm64-v8a.apk"
+
+      - name: Publish data release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: data-${{ needs.update.outputs.date }}
+          name: 限免数据更新 ${{ needs.update.outputs.date }}
+          body: 由 update-free-games-data 自动生成：刷新当前限免游戏的中文名 / 配置要求 / 好评率 / 媒体评分。
+          prerelease: true
+          files: build/app/outputs/flutter-apk/epic-free-data-${{ needs.update.outputs.date }}-arm64-v8a.apk

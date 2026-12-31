@@ -17,18 +17,23 @@ lib/
   data.dart          游戏内容、硬件库、结论文案、离线快照（数据都在这里，可直接改）
   judge.dart         型号模糊搜索 + 配置判定
   state.dart         配置状态与本地存储（自动保存）
-  epic_service.dart  Epic 免费游戏接口 + 展示规则
+  epic_service.dart  Epic 免费游戏接口 + 展示规则（多图取自 Epic keyImages）
+  steam_service.dart 运行时用 Steam 补充详情（不可用时静默跳过）
+  enrich_store.dart  读取打包时预计算的数据 assets/feed_enriched.json
   home_page.dart     首页（轮播、评分条、关键词、配置要求、按钮）
   settings_page.dart 设置页（Epic 官网按钮、CPU/内存/显卡）
 assets/icon/icon.png 1024 应用图标
-tool/setup.sh        一键补齐 android/ ios/ 平台工程
-.github/workflows/android.yml  用 GitHub 云打包 APK
+assets/feed_enriched.json      预计算数据（中文名 / 配置要求 / 好评率 / 媒体评分），由 tool/enrich.dart 生成
+tool/enrich.dart     构建期数据脚本：dart run tool/enrich.dart
+tool/setup.sh        一键补齐 android/ ios/ 平台工程（首次生成平台工程用，日常不需要）
+.github/workflows/android.yml       推 v* 标签 → 构建 + GitHub Release（挂 arm64 APK）
+.github/workflows/update-data.yml   每天自动跑 enrich，有变化就提交并出数据更新包
 codemagic.yaml       用 Codemagic 云打包 APK / IPA
 ```
 
 ## 一次性的准备（必须做）
 
-工程里只有业务代码，**平台工程（android/、ios/）需要本机用 Flutter 生成一次**，脚本已封装：
+工程里已经带有 `android/`、`ios/` 平台工程，克隆下来 `flutter pub get` 即可直接构建，**不需要**再跑下面的脚本。脚本是早期只有 `lib/` 代码时的补救工具，仅当你删掉了平台工程想重新生成时才用：
 
 ```bash
 # 1) 装 Flutter 3.22+（含 Dart），并保证 flutter doctor 通过
@@ -49,11 +54,32 @@ flutter build apk --release # 产出 build/app/outputs/flutter-apk/app-release.a
 flutter build appbundle     # 上架 Google Play 用 .aab
 ```
 
-### 方式 B：不装环境，用 GitHub 云打包（推荐给只想拿安装包的人）
+### 方式 B：不装环境，用 GitHub 云打包（推荐）
 
-1. 把整个项目推到 GitHub 仓库
-2. 仓库 Actions 页 → `build-android-apk` → Run workflow
-3. 跑完在该次运行页面底部下载 `epic-free-apk` 产物，里面就是 `app-release.apk`
+工程已配好两个 GitHub Actions 工作流，都在仓库的 **Actions** 页面能看到：
+
+**1）`build-android-apk`：出正式包**
+
+- 手动：Actions → `build-android-apk` → **Run workflow** → 等约 9 分钟 → 在该次运行页面底部 **Artifacts** 下载 `epic-free-arm64-v8a-release`（zip，解压得到 apk）。手动跑不会建 Release。
+- 发版（推荐）：推一个 `v` 开头的标签，自动构建并创建 **GitHub Release**，把 `epic-free-v1.0.3-arm64-v8a.apk` 直接挂在 Release 页面，手机点链接就能下载安装。
+
+```bash
+# 发版标准流程：改版本号 → 提交 → 打标签 → 推送
+# 1) 把 pubspec.yaml 的 version: 1.0.3+4 改成新版本号（+ 后面构建号每次 +1）
+# 2) 提交并推送 main
+git add -A && git commit -m "chore: 发版 v1.0.4" && git push
+# 3) 打标签并推送（这一步会触发构建 + Release）
+git tag v1.0.4 && git push origin v1.0.4
+```
+
+**2）`update-free-games-data`：自动刷新限免数据**
+
+- 每天 00:30（北京时间）自动跑一次 `dart run tool/enrich.dart`，从 Epic 限免列表 + Steam 抓最新数据。
+- 数据有实质变化（换了免费游戏、配置要求/中文名/好评率变了）才提交回 `main`，并自动构建一个**预发布包**（tag 形如 `data-20261231`，标题「限免数据更新 20261231」，挂在 Releases 的 Pre-release 里，不占正式版本号的 Latest）。
+- 只有好评数变化这类"纯数字变化"会被忽略，不产生提交也不构建；Steam 抓不到时沿用旧值。
+- 想立刻刷新一次：Actions → `update-free-games-data` → Run workflow。
+
+平时只需要去仓库 Releases 页面下载最新的安装包安装即可，数据不需要手动管。
 
 ### 正式签名（上架或长期分发时才需要）
 
@@ -83,7 +109,7 @@ flutter build ipa --release     # 产物在 build/ios/ipa/*.ipa
 | 位置 | 改什么 |
 | --- | --- |
 | `ORG=com.yourcompany bash tool/setup.sh` | 包名 / Bundle ID，必须唯一，且之后不能再改 |
-| `pubspec.yaml` 的 `version: 1.0.0+1` | 版本号，`+` 后面是构建号，每次上传递增 |
+| `pubspec.yaml` 的 `version: 1.0.3+4` | 版本号，`+` 后面是构建号，每次上传递增 |
 | `assets/icon/icon.png` | 想换图标直接换这张 1024×1024 图，再跑 `flutter pub run flutter_launcher_icons` |
 
 ## 常见坑
