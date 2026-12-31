@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'data.dart';
@@ -52,6 +55,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final Set<String> _pending = {};
   final Set<String> _done = {};
   EnrichStore _store = EnrichStore.empty();
+  Set<String> _claimed = {};
+  bool _histExpanded = false;
 
   @override
   void initState() {
@@ -82,6 +87,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (fresh != null && mounted) setState(() => _store = fresh);
   }
 
+  Future<void> _loadClaimed() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final l = sp.getStringList('efn_claimed') ?? const [];
+      if (!mounted) return;
+      setState(() => _claimed = l.toSet());
+    } catch (_) {}
+  }
+
+  Future<void> _toggleClaimed(String title) async {
+    setState(() {
+      if (!_claimed.remove(title)) _claimed.add(title);
+    });
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setStringList('efn_claimed', _claimed.toList());
+    } catch (_) {}
+  }
+
+  Future<void> _share(FreeGame g, String? titleZh, int? pct, String? desc) async {
+    final name = (titleZh != null && titleZh.isNotEmpty) ? '$titleZh（${g.title}）' : g.title;
+    final buf = StringBuffer('Epic 限免：$name');
+    if (pct != null) {
+      buf.write('，Steam 好评率 $pct%${(desc != null && desc.isNotEmpty) ? '（$desc）' : ''}');
+    }
+    if (g.end != null) buf.write('，${_fmt(g.end)} 截止');
+    buf.write('\n${g.url}');
+    try {
+      await SharePlus.instance.share(ShareParams(text: buf.toString()));
+    } catch (_) {}
+  }
+
   void _onState() {
     if (mounted) setState(() {});
   }
@@ -90,6 +127,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // 构建期预计算的数据：评分 / 好评率 / 口碑，先拿到再显示，不依赖实时网络
     final store = await EnrichStore.load();
     if (mounted) setState(() => _store = store);
+    unawaited(_loadClaimed());
     // 打开时静默拉一次远程最新数据（不阻塞首屏；没更新或网络失败都不影响已有内容）
     unawaited(_checkStoreUpdate());
     // 先读最近一次成功的本地缓存，避免冷启动先空一下
@@ -159,7 +197,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
-          onRefresh: _refresh,
+          onRefresh: () async {
+            await _refresh();
+            await _checkStoreUpdate();
+          },
           color: kAccent,
           backgroundColor: kPanel,
           child: _loading
@@ -176,11 +217,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   padding: EdgeInsets.only(bottom: navH + 12),
                   children: [
                     _header(),
+                    if (feed.next?.start != null) _CountdownBar(target: feed.next!.start!),
                     for (var i = 0; i < feed.games.length; i++) ...[
                       if (i > 0) const Divider(color: kLine, height: 40, thickness: 1),
                       _gameBlock(feed.games[i], i),
                     ],
                     if (feed.next != null) _nextLine(feed.next!),
+                    if (_store.history.isNotEmpty) _historySection(),
                     _footnote(),
                   ],
                 ),
@@ -233,6 +276,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final titleZh = c?.titleZh ?? pre?.titleZh;
     final pros = (c != null && c.pros.isNotEmpty) ? c.pros : (pre?.pros ?? const <String>[]);
     final cons = (c != null && c.cons.isNotEmpty) ? c.cons : (pre?.cons ?? const <String>[]);
+    final ocScore = (c != null && c.opencritic != null) ? c.opencritic : pre?.ocScore;
 
     // 图片：Epic 自带的多种规格优先，Steam 剧照只作补充，去重后最多 6 张
     final media = <String>[];
@@ -296,34 +340,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           child: Column(
             children: [
               if (c != null && (c.intro.isNotEmpty || c.tags.isNotEmpty)) _introRow(c),
-              _scoreRow('Metacritic', '媒体加权均分', metaScore),
-              _reviewRow(pre?.reviewPct, pre?.reviewDesc, pre?.reviewCount),
+              _scoreRow('Metacritic', '媒体加权均分', metaScore,
+                  extra: ocScore != null ? 'OpenCritic 均分 $ocScore' : null),
+              _reviewRow(pre?.reviewPct, pre?.reviewDesc, pre?.reviewCount,
+                  recentPct: pre?.recentPct, recentDesc: pre?.recentDesc),
               if (pros.isNotEmpty) _keywordRow('👍', '好评', pros, true),
               if (cons.isNotEmpty) _keywordRow('👎', '差评', cons, false),
               if (min != null || rec != null)
                 _reqBlock(g, min, rec)
-              else if (c != null || _done.contains(g.title))
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      '官方未标注配置要求',
-                      style: TextStyle(color: kDim2, fontSize: 12.5),
-                    ),
-                  ),
-                )
+              else if (pre != null && pre.configPending)
+                _hintLine('配置资料补全中，下拉刷新试试')
+              else if (c != null || (pre != null && _done.contains(g.title)))
+                _hintLine('官方未标注配置要求')
+              else if (_done.contains(g.title))
+                _hintLine('配置资料获取失败，下拉刷新重试')
               else if (_pending.contains(g.title))
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      '正在获取配置要求…',
-                      style: TextStyle(color: kDim2, fontSize: 12.5),
-                    ),
-                  ),
-                ),
+                _hintLine('正在获取配置要求…'),
             ],
           ),
         ),
@@ -346,6 +378,48 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   child: const Text('去 Epic 领取',
                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                 ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _toggleClaimed(g.title),
+                      icon: Icon(
+                        _claimed.contains(g.title)
+                            ? Icons.check_circle
+                            : Icons.check_circle_outline,
+                        size: 16,
+                        color: _claimed.contains(g.title) ? kGreen : kDim2,
+                      ),
+                      label: Text(
+                        _claimed.contains(g.title) ? '已领取（仅本机记录）' : '标记为已领取',
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            color: _claimed.contains(g.title) ? const Color(0xFF8EE0B8) : kDim),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: BorderSide(
+                            color: _claimed.contains(g.title)
+                                ? kGreen.withOpacity(0.5)
+                                : kLine),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => _share(g, titleZh, pre?.reviewPct, pre?.reviewDesc),
+                    icon: const Icon(Icons.share_outlined, size: 15, color: kDim),
+                    label: const Text('分享', style: TextStyle(fontSize: 12.5, color: kDim)),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: kLine),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
               Text('会在手机的默认浏览器里打开 Epic 官网页面，登录后点「获取」即可。',
@@ -407,7 +481,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _scoreRow(String label, String src, int? value) {
+  Widget _hintLine(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(text, style: TextStyle(color: kDim2, fontSize: 12.5)),
+      ),
+    );
+  }
+
+  Widget _scoreRow(String label, String src, int? value, {String? extra}) {
     final color = scoreColor(value);
     final mark = scoreMark(value);
     return Container(
@@ -427,6 +511,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     children: [
                       Text(label, style: TextStyle(color: kTxt, fontSize: 13.5, height: 1.25)),
                       Text(src, style: TextStyle(color: kDim2, fontSize: 10.5, height: 1.2)),
+                      if (extra != null)
+                        Text(extra,
+                            style: TextStyle(color: kDim2, fontSize: 10.5, height: 1.3)),
                     ],
                   ),
                 ),
@@ -498,79 +585,97 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Steam 玩家好评率：数值来自构建期预计算，拿不到就弱化显示，绝不臆造。
-  Widget _reviewRow(int? pct, String? desc, int? count) {
+  /// recentPct / recentDesc 是商店页「最近评测」区块（近 30 天），没有就不显示。
+  Widget _reviewRow(int? pct, String? desc, int? count, {int? recentPct, String? recentDesc}) {
     final ok = pct != null;
     final color = !ok ? kDim2 : (pct >= 80 ? kPos : (pct >= 60 ? kAmber : kNeg));
     final mark = desc ?? (ok ? (pct >= 80 ? '特别好评' : (pct >= 60 ? '褒贬不一' : '多半差评')) : null);
+    final recentColor = recentPct == null
+        ? kDim2
+        : (recentPct >= 80 ? kPos : (recentPct >= 60 ? kAmber : kNeg));
+    final recentText = (recentPct != null || (recentDesc != null && recentDesc.isNotEmpty))
+        ? '最近评测：${recentDesc ?? ''}${recentPct != null ? ' $recentPct%' : ''}'
+        : null;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 13),
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: kLine)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 132,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Steam', style: TextStyle(color: kTxt, fontSize: 13.5, height: 1.25)),
-                      Text(count != null ? '玩家好评率 · ${_fmtCount(count)} 篇' : '玩家好评率',
-                          style: TextStyle(color: kDim2, fontSize: 10.5, height: 1.2)),
-                    ],
-                  ),
+          Row(
+            children: [
+              SizedBox(
+                width: 132,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Steam', style: TextStyle(color: kTxt, fontSize: 13.5, height: 1.25)),
+                          Text(count != null ? '玩家好评率 · ${_fmtCount(count)} 篇' : '玩家好评率',
+                              style: TextStyle(color: kDim2, fontSize: 10.5, height: 1.2)),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      ok ? '$pct%' : '暂无',
+                      style: TextStyle(
+                        color: color,
+                        fontSize: ok ? 20 : 13,
+                        fontWeight: ok ? FontWeight.w800 : FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ),
-                Text(
-                  ok ? '$pct%' : '暂无',
-                  style: TextStyle(
-                    color: color,
-                    fontSize: ok ? 20 : 13,
-                    fontWeight: ok ? FontWeight.w800 : FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Row(
-              children: [
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: Container(
-                      height: 7,
-                      color: const Color(0xFF1B2231),
-                      child: FractionallySizedBox(
-                        alignment: Alignment.centerLeft,
-                        widthFactor: ok ? (pct.clamp(0, 100) / 100).toDouble() : 0.0,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
                         child: Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(colors: [color.withOpacity(0.45), color]),
+                          height: 7,
+                          color: const Color(0xFF1B2231),
+                          child: FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: ok ? (pct.clamp(0, 100) / 100).toDouble() : 0.0,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(colors: [color.withOpacity(0.45), color]),
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
+                    if (ok && mark != null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: color.withOpacity(0.14),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(mark,
+                            style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700)),
+                      ),
+                    ],
+                  ],
                 ),
-                if (ok && mark != null) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: color.withOpacity(0.14),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(mark,
-                        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700)),
-                  ),
-                ],
-              ],
-            ),
+              ),
+            ],
           ),
+          if (recentText != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 7, left: 0),
+              child: Text(recentText,
+                  style: TextStyle(color: recentColor, fontSize: 11.5, fontWeight: FontWeight.w600)),
+            ),
         ],
       ),
     );
@@ -780,12 +885,100 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return '预计算数据更新于 ${d.month}月${d.day}日。';
   }
 
+  Widget _historySection() {
+    final all = _store.history;
+    final show = _histExpanded ? all : all.take(6).toList();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 26, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('往期喜加一',
+                  style: TextStyle(color: kTxt, fontSize: 15, fontWeight: FontWeight.w700)),
+              Text('共 ${all.length} 款 · 点条目去 Steam 看',
+                  style: TextStyle(color: kDim2, fontSize: 11.5)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (final h in show)
+            InkWell(
+              onTap: h.steamAppid == null
+                  ? null
+                  : () => _open('https://store.steampowered.com/app/${h.steamAppid}/'),
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: kPanel,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: kLine),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(
+                          style: const TextStyle(color: Color(0xFFC9D3E4), fontSize: 13),
+                          children: [
+                            TextSpan(text: h.title),
+                            if (h.titleZh != null && h.titleZh!.isNotEmpty)
+                              TextSpan(
+                                  text: '（${h.titleZh}）',
+                                  style: TextStyle(color: kDim, fontSize: 12)),
+                          ],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (h.metacritic != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: Text('MC ${h.metacritic}',
+                            style: TextStyle(
+                                color: scoreColor(h.metacritic),
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700)),
+                      ),
+                    if (h.reviewPct != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: Text('好评 ${h.reviewPct}%',
+                            style: TextStyle(
+                                color: h.reviewPct! >= 80
+                                    ? kPos
+                                    : (h.reviewPct! >= 60 ? kAmber : kNeg),
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700)),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          if (all.length > 6)
+            Align(
+              alignment: Alignment.center,
+              child: TextButton(
+                onPressed: () => setState(() => _histExpanded = !_histExpanded),
+                child: Text(_histExpanded ? '收起' : '展开全部 ${all.length} 款',
+                    style: TextStyle(color: kAccent, fontSize: 12.5)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _footnote() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       child: Text(
-        '媒体评分取 Metacritic；玩家好评率取 Steam 商店页（简体中文评测口径），'
-        '评分与好评率在打包前预先算好并随包内置，联网失败也能显示；原价取 Steam 国区标价。${_dataDate()}\n'
+        '媒体评分取 Metacritic；玩家好评率与最近评测取 Steam 商店页（简体中文评测口径），'
+        '这些数据每天自动更新到 GitHub，App 打开 / 切回前台 / 下拉刷新时会自动拉取最新，没网时用手机缓存或包内数据。${_dataDate()}\n'
         '配置要求以 Epic / Steam 官方页面为准；最低与推荐配置相同时只显示一份。\n'
         '本应用不发送任何通知或推送，只在你打开时展示；免费状态${feed.live ? "来自 Epic 实时接口" : "暂取内置快照"}。',
         style: TextStyle(color: kDim2, fontSize: 11, height: 1.8),
@@ -877,19 +1070,7 @@ class _GalleryState extends State<Gallery> {
                       fit: StackFit.expand,
                       children: [
                         Container(color: const Color(0xFF0E1219)),
-                        Image.network(
-                          widget.media[i],
-                          fit: BoxFit.cover,
-                          loadingBuilder: (context, child, progress) {
-                            if (progress == null) return child;
-                            return Container(color: const Color(0xFF121722));
-                          },
-                          errorBuilder: (context, error, stack) => Container(
-                            color: const Color(0xFF121722),
-                            alignment: Alignment.center,
-                            child: Icon(Icons.image_not_supported_outlined, color: kDim2),
-                          ),
-                        ),
+                        RetryImage(widget.media[i]),
                         Positioned(
                           left: 10,
                           top: 10,
@@ -954,7 +1135,7 @@ class _GalleryState extends State<Gallery> {
           children: [
             Positioned.fill(
               child: InteractiveViewer(
-                child: Center(child: Image.network(url, fit: BoxFit.contain)),
+                child: Center(child: RetryImage(url, fit: BoxFit.contain)),
               ),
             ),
             Positioned(
@@ -964,6 +1145,119 @@ class _GalleryState extends State<Gallery> {
                 onPressed: () => Navigator.of(context).pop(),
                 icon: const Icon(Icons.close, color: Colors.white),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// 带磁盘缓存与失败自动重试的网络图片：第二次打开秒出，弱网失败后会自动再试两次
+class RetryImage extends StatefulWidget {
+  final String url;
+  final BoxFit fit;
+  const RetryImage(this.url, {super.key, this.fit = BoxFit.cover});
+
+  @override
+  State<RetryImage> createState() => _RetryImageState();
+}
+
+class _RetryImageState extends State<RetryImage> {
+  int _attempt = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return CachedNetworkImage(
+      key: ValueKey('${widget.url}#$_attempt'),
+      imageUrl: widget.url,
+      fit: widget.fit,
+      fadeInDuration: const Duration(milliseconds: 150),
+      placeholder: (context, url) => Container(color: const Color(0xFF121722)),
+      errorWidget: (context, url, error) {
+        if (_attempt < 2) {
+          Future.delayed(Duration(milliseconds: 800 * (_attempt + 1)), () {
+            if (mounted) setState(() => _attempt++);
+          });
+        }
+        return Container(
+          color: const Color(0xFF121722),
+          alignment: Alignment.center,
+          child: _attempt >= 2
+              ? Icon(Icons.image_not_supported_outlined, color: kDim2)
+              : const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 1.5, color: kDim2),
+                ),
+        );
+      },
+    );
+  }
+}
+
+/// 换新倒计时：目标时间来自 Epic 下一档促销的开始时间
+class _CountdownBar extends StatefulWidget {
+  final DateTime target;
+  const _CountdownBar({required this.target});
+
+  @override
+  State<_CountdownBar> createState() => _CountdownBarState();
+}
+
+class _CountdownBarState extends State<_CountdownBar> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  String _fmtLeft(Duration d) {
+    if (d.isNegative) return '即将换新';
+    final days = d.inDays;
+    final hours = d.inHours % 24;
+    final mins = d.inMinutes % 60;
+    if (days > 0) return '还有 $days 天 $hours 小时 $mins 分';
+    if (hours > 0) return '还有 $hours 小时 $mins 分';
+    return '还有 $mins 分钟';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = widget.target.difference(DateTime.now());
+    final t = widget.target.toLocal();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: kAccent.withOpacity(0.08),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: kAccent.withOpacity(0.25)),
+        ),
+        child: Row(
+          children: [
+            const Text('⏳', style: TextStyle(fontSize: 14)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('距下一次换新${_fmtLeft(left)}',
+                  style: const TextStyle(
+                      color: Color(0xFFA9C2FF), fontSize: 12.5, fontWeight: FontWeight.w600)),
+            ),
+            Text(
+              '${t.month}月${t.day}日 ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}',
+              style: TextStyle(color: kDim2, fontSize: 11),
             ),
           ],
         ),

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'data.dart';
+import 'enrich_store.dart';
 import 'home_page.dart' show kAccent, kBg, kDim, kDim2, kLine, kPanel, kPanel2, kTxt;
 import 'judge.dart';
 import 'state.dart';
@@ -21,6 +23,8 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _ramCtrl;
   List<CpuSpec> _cpuHits = const [];
   List<GpuSpec> _gpuHits = const [];
+  EnrichStore _store = EnrichStore.empty();
+  bool _checking = false;
 
   @override
   void initState() {
@@ -28,6 +32,52 @@ class _SettingsPageState extends State<SettingsPage> {
     _cpuCtrl = TextEditingController(text: widget.state.hw.cpuName);
     _gpuCtrl = TextEditingController(text: widget.state.hw.gpuName);
     _ramCtrl = TextEditingController(text: widget.state.hw.ramGB);
+    EnrichStore.load().then((s) {
+      if (mounted) setState(() => _store = s);
+    });
+  }
+
+  String _dataDate() {
+    final d = DateTime.tryParse(_store.generatedAt)?.toLocal();
+    if (d == null) return '暂无';
+    return '${d.month}月${d.day}日 ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg, style: const TextStyle(fontSize: 13)),
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: kPanel2,
+      duration: const Duration(seconds: 2),
+    ));
+  }
+
+  Future<void> _checkData() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    final fresh = await _store.checkUpdate();
+    if (!mounted) return;
+    setState(() {
+      _checking = false;
+      if (fresh != null) _store = fresh;
+    });
+    if (fresh != null) {
+      _toast('已更新到 ${_dataDate()} 的数据');
+    } else if (_store.generatedAt.isEmpty) {
+      _toast('暂时连不上数据源，稍后再试');
+    } else {
+      _toast('已是最新数据');
+    }
+  }
+
+  Future<void> _clearImageCache() async {
+    try {
+      await DefaultCacheManager().emptyCache();
+      _toast('图片缓存已清除');
+    } catch (_) {
+      _toast('清除失败，稍后再试');
+    }
   }
 
   @override
@@ -157,11 +207,97 @@ class _SettingsPageState extends State<SettingsPage> {
             if (hw.cpuIgpu.isNotEmpty) _igpuPanel(hw),
 
             const SizedBox(height: 26),
+            _sectionTitle('判定基准说明'),
+            Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: kPanel,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: kLine),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('性能分基准：i5-7500 = 100、GTX 1060 6G = 100（仅用于和游戏最低配置比较，不是跑分）。',
+                      style: TextStyle(color: const Color(0xFFC9D3E4), fontSize: 12.5, height: 1.75)),
+                  const SizedBox(height: 6),
+                  Text('· 你的 CPU / 内存 / 显卡（或核显中较强的一块）分别除以游戏最低配置里对应硬件，得到比值。',
+                      style: TextStyle(color: kDim2, fontSize: 12, height: 1.75)),
+                  Text('· 各项比值都 ≥ 1.0：满足最低配置；有一项在 0.85–1.0 之间且没有更低项：勉强能跑；任一项 < 0.85：低于最低要求。',
+                      style: TextStyle(color: kDim2, fontSize: 12, height: 1.75)),
+                  Text('· 只与「最低配置」比较，不比较推荐配置；配置要求来自 Steam 官方页（最多两个来源互为备援）。',
+                      style: TextStyle(color: kDim2, fontSize: 12, height: 1.75)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 26),
+            _sectionTitle('数据与缓存'),
+            Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: kPanel,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: kLine),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('预计算数据更新于：${_dataDate()}',
+                      style: TextStyle(color: const Color(0xFFC9D3E4), fontSize: 12.5)),
+                  const SizedBox(height: 4),
+                  Text('数据每天由 GitHub Actions 自动抓取并发布；App 打开、切回前台或下拉刷新时会自动拉取最新版本。',
+                      style: TextStyle(color: kDim2, fontSize: 11.5, height: 1.7)),
+                  if (_store.history.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text('往期档案已收录 ${_store.history.length} 款游戏。',
+                        style: TextStyle(color: kDim2, fontSize: 11.5, height: 1.7)),
+                  ],
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _checking ? null : _checkData,
+                          icon: _checking
+                              ? const SizedBox(
+                                  width: 13,
+                                  height: 13,
+                                  child: CircularProgressIndicator(strokeWidth: 1.6, color: kAccent),
+                                )
+                              : const Icon(Icons.refresh, size: 16, color: kAccent),
+                          label: Text(_checking ? '检查中…' : '立即检查数据更新',
+                              style: const TextStyle(fontSize: 12.5, color: kAccent)),
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: kAccent.withOpacity(0.4)),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: _clearImageCache,
+                        icon: const Icon(Icons.delete_sweep_outlined, size: 16, color: kDim),
+                        label: const Text('清图片缓存',
+                            style: TextStyle(fontSize: 12.5, color: kDim)),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: kLine),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 26),
             _sectionTitle('关于本应用'),
             Text(
               '· 不发送任何通知、推送、邮件，只在你打开时展示当天信息。\n'
-              '· 不登录、不上传任何信息，配置只存在这台设备本地。\n'
-              '· 领取只打开 Epic 官网，领取动作由你本人完成。',
+              '· 不登录、不上传任何信息，配置与「已领取」打卡只存在这台设备本地。\n'
+              '· 领取只打开 Epic 官网，领取动作由你本人完成。\n'
+              '· 应用只申请联网权限；图片会缓存到本机以加快下次加载，可在上方一键清除。',
               style: TextStyle(color: kDim2, fontSize: 11.5, height: 1.9),
             ),
           ],

@@ -1,0 +1,41 @@
+name: 资料补充（人工修正）
+description: 为某款限免游戏补充中文名 / 配置要求 / 好评差评关键词等人工字段
+title: "[资料] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交后，维护者会把内容写进 `assets/feed_enriched.json` 对应游戏的 `manual` 段
+        （下个版本或下一次数据更新生效）。`manual` 可覆盖的字段：
+        `title_zh`、`min_req`、`rec_req`、`pros`、`cons`、`note`。
+  - type: input
+    id: game
+    attributes:
+      label: 游戏标题（Epic 英文原名）
+      placeholder: 例如 Another Crab's Treasure
+    validations:
+      required: true
+  - type: input
+    id: title_zh
+    attributes:
+      label: 中文名（没有可留空）
+      placeholder: 例如 蟹蟹寻宝奇遇
+  - type: textarea
+    id: req
+    attributes:
+      label: 最低 / 推荐配置（没有可留空）
+      placeholder: |
+        最低：Windows 10 / i5 / 8GB / GTX 1060
+        推荐：（没有就不填）
+  - type: textarea
+    id: keywords
+    attributes:
+      label: 好评 / 差评关键词（每行一个）
+      placeholder: |
+        好评：画风可爱、战斗有趣
+        差评：优化一般
+  - type: textarea
+    id: note
+    attributes:
+      label: 备注 / 来源链接

@@ -1,10 +1,10 @@
 name: update-free-games-data
 
-# 自动刷新预计算数据（中文名 / 配置要求 / 好评率 / 媒体评分）：
-#   1) 跑 tool/enrich.dart，从 Epic 限免列表 + Steam 抓最新数据
-#   2) 有实质变化（忽略只看数字变化的 review_count）才提交回 main
+# 自动刷新预计算数据（中文名 / 配置要求 / 好评率 / 媒体评分 / 最近评测 / 图片 / 往期档案）：
+#   1) 跑 tool/enrich.dart，从 Epic 限免列表 + Steam + OpenCritic(尽力而为) 抓最新数据
+#   2) 有实质变化（忽略只看数字变化的 review_count）才提交回 main（同时更新 docs/ 供 GitHub Pages 镜像）
 #   3) App 打开时会自动从 main 分支拉取 assets/feed_enriched.json，无需发新版或下载 APK
-# 没有变化就什么都不做，不产生提交。
+#   4) 每轮在 Actions 摘要里列出缺失字段；任务失败时自动开 Issue 提醒（成功后再自动关闭）
 on:
   schedule:
     # Epic 限免在北京时间每周四 00:00（UTC 16:00）换新，节假日神秘游戏每天换新。
@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: update-free-games-data
@@ -46,6 +47,31 @@ jobs:
       - name: Refresh precomputed data
         run: dart run tool/enrich.dart
 
+      # 每轮自动检查哪些游戏还有字段待补全，写入 Actions 运行摘要方便排查
+      - name: Data completeness report
+        if: always()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os
+          print("## 数据完整度报告")
+          p = 'assets/feed_enriched.json'
+          if not os.path.exists(p):
+              print("未生成 feed_enriched.json")
+              raise SystemExit(0)
+          d = json.load(open(p, encoding='utf-8'))
+          print(f"- generated_at: `{d.get('generated_at')}`")
+          print(f"- schema_version: `{d.get('schema_version')}`，往期档案 {len(d.get('history') or [])} 条")
+          print("")
+          print("| 游戏 | 中文名 | 配置 | 好评率 | 最近评测 | 图片 | 待补全字段 |")
+          print("| --- | --- | --- | --- | --- | --- | --- |")
+          for g in d.get('games', []):
+              ok = lambda v: '✅' if v not in (None, '', []) else '❌'
+              miss = g.get('missing') or []
+              print(f"| {g.get('title','')} | {ok(g.get('title_zh'))} | {ok(g.get('min_req') or g.get('rec_req'))} | "
+                    f"{ok(g.get('review_pct'))} | {ok(g.get('recent_pct'))} | {len(g.get('media') or [])} | "
+                    f"{'、'.join(miss) if miss else '无'} |")
+          PY
+
       # 好评数每天都在涨；只有这类数字变化时丢弃本次结果，免得每次都产生一次提交。
       - name: Check for meaningful changes
         run: |
@@ -63,7 +89,8 @@ jobs:
               return d
 
           if core(old) == core(new):
-              subprocess.run(['git', 'checkout', '--', 'assets/feed_enriched.json'], check=True)
+              subprocess.run(['git', 'checkout', '--', 'assets/feed_enriched.json'], check=False)
+              subprocess.run(['git', 'checkout', '--', 'docs/feed_enriched.json'], check=False)
               print('数据无实质变化，丢弃本次抓取结果')
           else:
               print('数据有变化，准备提交')
@@ -73,10 +100,40 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/feed_enriched.json
+          git add assets/feed_enriched.json docs/feed_enriched.json
           if git diff --cached --quiet; then
             echo "数据无变化，不提交。"
           else
             git commit -m "chore(data): 自动更新限免数据 $(date -u +%F)"
             git push
+          fi
+
+      # 成功一轮后，把之前失败自动开的 Issue 关掉
+      - name: Close stale failure issue
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          nums=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search '数据更新失败 in:title' --json number --jq '.[].number')
+          for n in $nums; do
+            gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "本次数据更新已成功（run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID），自动关闭。" || true
+          done
+
+      # 失败时自动开 Issue（已有未关闭的同类 Issue 就不重复开）
+      - name: Open failure issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search '数据更新失败 in:title' --json number --jq 'length')
+          if [ "$existing" = "0" ]; then
+            gh issue create -R "$GITHUB_REPOSITORY" \
+              --title "数据更新失败 $(date -u +%F)" \
+              --body "update-free-games-data 工作流运行失败，限免数据可能没有更新。
+
+查看日志：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+
+（下一次成功运行后本 Issue 会自动关闭）"
+          else
+            echo "已有未关闭的失败 Issue，不重复创建。"
           fi

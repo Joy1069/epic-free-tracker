@@ -1,6 +1,7 @@
 {
-  "generated_at": "2026-12-31T14:15:39.219221Z",
-  "source": "Epic freeGamesPromotions + Steam storesearch/appdetails/storepage",
+  "schema_version": 2,
+  "generated_at": "2026-12-31T14:59:07.610148Z",
+  "source": "Epic freeGamesPromotions + Steam storesearch/appdetails/storepage + OpenCritic(尽力而为)",
   "games": [
     {
       "title": "Another Crab's Treasure",
@@ -9,10 +10,14 @@
       "active": true,
       "steam_appid": 1887840,
       "metacritic": null,
+      "oc_score": null,
+      "oc_count": null,
       "review_pct": 88,
       "review_desc": "特别好评",
       "review_count": 4384,
       "review_scope": "简体中文评测",
+      "recent_pct": null,
+      "recent_desc": null,
       "min_req": {
         "os": "Windows 10 or newer",
         "cpu": "2.5 GHz or faster",
@@ -30,7 +35,9 @@
         "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1887840/ss_cd81b479b5c56b671376d13bbbf8d56dbb7d1f36.1920x1080.jpg?t=1785949147",
         "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1887840/ss_3e0889a2a47a73ca3437d9b945785468eb3119bb.1920x1080.jpg?t=1785949147",
         "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1887840/ss_dea305a3ce6b3b4e3630b7ccbe6fb66fe397361c.1920x1080.jpg?t=1785949147"
-      ]
+      ],
+      "missing": []
     }
-  ]
+  ],
+  "history": []
 }

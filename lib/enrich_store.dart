@@ -7,9 +7,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'data.dart';
 
 /// 远程预计算数据的候选地址（按顺序尝试，任一成功即可）。
-/// 仓库已设为公开，手机上无需登录即可下载；raw 不通时自动走 jsDelivr 镜像。
+/// 仓库已设为公开，手机上无需登录即可下载：
+/// 1) raw.githubusercontent 主源
+/// 2) GitHub Pages 镜像（Fastly CDN，若已开启 Pages 则可用）
+/// 3) jsDelivr 镜像（@main 分支有缓存延迟，仅作最后兜底）
 const List<String> kEnrichRemoteUrls = [
   'https://raw.githubusercontent.com/Joy1069/epic-free-tracker/main/assets/feed_enriched.json',
+  'https://joy1069.github.io/epic-free-tracker/feed_enriched.json',
   'https://cdn.jsdelivr.net/gh/Joy1069/epic-free-tracker@main/assets/feed_enriched.json',
 ];
 
@@ -25,10 +29,13 @@ class EnrichEntry {
   final String title;
   final int? steamAppid;
   final int? metacritic;
+  final int? ocScore;
   final int? reviewPct;
   final String? reviewDesc;
   final int? reviewCount;
   final String? reviewScope;
+  final int? recentPct;
+  final String? recentDesc;
   final String? titleZh;
   final PcReq? minReq;
   final PcReq? recReq;
@@ -36,20 +43,27 @@ class EnrichEntry {
   final List<String> cons;
   final List<String> media;
 
+  /// 构建期抓取失败、之后会自动重试补全的字段（如 steam_match / details / review / title_zh）
+  final List<String> missing;
+
   const EnrichEntry({
     required this.title,
     this.steamAppid,
     this.metacritic,
+    this.ocScore,
     this.reviewPct,
     this.reviewDesc,
     this.reviewCount,
     this.reviewScope,
+    this.recentPct,
+    this.recentDesc,
     this.titleZh,
     this.minReq,
     this.recReq,
     this.pros = const [],
     this.cons = const [],
     this.media = const [],
+    this.missing = const [],
   });
 
   factory EnrichEntry.fromJson(Map<String, dynamic> j) {
@@ -74,16 +88,65 @@ class EnrichEntry {
       title: '${j['title'] ?? ''}'.trim(),
       steamAppid: asInt(j['steam_appid']),
       metacritic: asInt(j['metacritic']),
+      ocScore: asInt(j['oc_score']),
       reviewPct: asInt(j['review_pct']),
       reviewDesc: asStr(j['review_desc']),
       reviewCount: asInt(j['review_count']),
       reviewScope: asStr(j['review_scope']),
+      recentPct: asInt(j['recent_pct']),
+      recentDesc: asStr(j['recent_desc']),
       titleZh: asStr(j['title_zh']),
       minReq: PcReq.fromJson(j['min_req']),
       recReq: PcReq.fromJson(j['rec_req']),
       pros: asList(j['pros']),
       cons: asList(j['cons']),
       media: asList(j['media']),
+      missing: asList(j['missing']),
+    );
+  }
+
+  /// 配置要求是否属于「源站抓取失败、之后会自动补全」而非「官方确实没写」
+  bool get configPending => missing.contains('details') || missing.contains('steam_match');
+}
+
+/// 往期喜加一档案里的一条记录
+class HistoryEntry {
+  final String title;
+  final String? titleZh;
+  final int? steamAppid;
+  final int? metacritic;
+  final int? reviewPct;
+  final String? reviewDesc;
+
+  const HistoryEntry({
+    required this.title,
+    this.titleZh,
+    this.steamAppid,
+    this.metacritic,
+    this.reviewPct,
+    this.reviewDesc,
+  });
+
+  factory HistoryEntry.fromJson(Map<String, dynamic> j) {
+    int? asInt(Object? v) {
+      if (v is num) return v.toInt();
+      if (v is String) return int.tryParse(v.trim());
+      return null;
+    }
+
+    String? asStr(Object? v) {
+      if (v == null) return null;
+      final s = '$v'.trim();
+      return s.isEmpty ? null : s;
+    }
+
+    return HistoryEntry(
+      title: '${j['title'] ?? ''}'.trim(),
+      titleZh: asStr(j['title_zh']),
+      steamAppid: asInt(j['steam_appid']),
+      metacritic: asInt(j['metacritic']),
+      reviewPct: asInt(j['review_pct']),
+      reviewDesc: asStr(j['review_desc']),
     );
   }
 }
@@ -91,10 +154,11 @@ class EnrichEntry {
 class EnrichStore {
   final Map<String, EnrichEntry> _byTitle;
   final String generatedAt;
+  final List<HistoryEntry> history;
 
-  EnrichStore(this._byTitle, this.generatedAt);
+  EnrichStore(this._byTitle, this.generatedAt, {this.history = const []});
 
-  EnrichStore.empty() : _byTitle = const {}, generatedAt = '';
+  EnrichStore.empty() : _byTitle = const {}, generatedAt = '', history = const [];
 
   static String _norm(String s) =>
       s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\u4e00-\u9fa5]'), '');
@@ -102,8 +166,11 @@ class EnrichStore {
   static DateTime _stamp(String s) =>
       DateTime.tryParse(s) ?? DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// 判断 a 的数据是否比 b 新（用于远程/缓存/内置三者取最新）
+  static bool isAfter(String a, String b) => _stamp(a).isAfter(_stamp(b));
+
   /// 把一段 JSON 文本解析成 EnrichStore；格式不对或没有游戏时返回 null。
-  static EnrichStore? _parse(String raw) {
+  static EnrichStore? parse(String raw) {
     try {
       final j = jsonDecode(raw) as Map<String, dynamic>;
       final list = j['games'];
@@ -117,7 +184,16 @@ class EnrichStore {
         }
       }
       if (map.isEmpty) return null;
-      return EnrichStore(map, '${j['generated_at'] ?? ''}');
+      final hist = <HistoryEntry>[];
+      final rawHist = j['history'];
+      if (rawHist is List) {
+        for (final e in rawHist) {
+          if (e is! Map) continue;
+          final h = HistoryEntry.fromJson(Map<String, dynamic>.from(e));
+          if (h.title.isNotEmpty) hist.add(h);
+        }
+      }
+      return EnrichStore(map, '${j['generated_at'] ?? ''}', history: hist);
     } catch (_) {
       return null;
     }
@@ -128,18 +204,17 @@ class EnrichStore {
   static Future<EnrichStore> load() async {
     EnrichStore? bundled;
     try {
-      bundled = _parse(await rootBundle.loadString('assets/feed_enriched.json'));
+      bundled = parse(await rootBundle.loadString('assets/feed_enriched.json'));
     } catch (_) {}
 
     EnrichStore? cached;
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_kCacheKey);
-      if (raw != null && raw.isNotEmpty) cached = _parse(raw);
+      if (raw != null && raw.isNotEmpty) cached = parse(raw);
     } catch (_) {}
 
-    if (cached != null &&
-        (bundled == null || _stamp(cached.generatedAt).isAfter(_stamp(bundled.generatedAt)))) {
+    if (cached != null && (bundled == null || isAfter(cached.generatedAt, bundled.generatedAt))) {
       return cached;
     }
     return bundled ?? EnrichStore.empty();
@@ -148,16 +223,15 @@ class EnrichStore {
   /// 打开 App 时静默拉一次远程最新数据：
   /// 比当前（内置或缓存）新就写入本地缓存并返回新数据；没有更新或全部地址失败返回 null。
   Future<EnrichStore?> checkUpdate() async {
-    final cur = _stamp(generatedAt);
     for (final url in kEnrichRemoteUrls) {
       try {
         final r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 6));
         if (r.statusCode != 200) continue;
         final body = utf8.decode(r.bodyBytes);
-        final fresh = _parse(body);
+        final fresh = parse(body);
         if (fresh == null) continue;
-        // 第一个能访问的地址返回的是同一份数据：比当前旧/相同就不用再看下一个地址了
-        if (!_stamp(fresh.generatedAt).isAfter(cur)) return null;
+        // 能访问的地址返回的是同一份数据：不比当前新就不用再看下一个地址了
+        if (!isAfter(fresh.generatedAt, generatedAt)) return null;
         try {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString(_kCacheKey, body);
