@@ -20,7 +20,7 @@ jobs:
           # 需要完整历史与标签，才能从上一个 tag 生成 release notes
           fetch-depth: 0
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: 'zulu'
           java-version: '17'
