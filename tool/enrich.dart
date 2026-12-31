@@ -196,30 +196,41 @@ class _Details {
   final String? name;
   final _Req? minReq;
   final _Req? recReq;
-  const _Details(this.metacritic, this.name, this.minReq, this.recReq);
+  final List<String> media;
+  const _Details(this.metacritic, this.name, this.minReq, this.recReq, this.media);
 }
 
 Future<_Details> fetchDetails(String appid) async {
   final body = await _get('$_steamDetails?appids=$appid&cc=cn&l=schinese', json: true);
-  if (body == null) return const _Details(null, null, null, null);
+  if (body == null) return const _Details(null, null, null, null, []);
   Map<String, dynamic> j;
   try {
     j = jsonDecode(body) as Map<String, dynamic>;
   } catch (_) {
-    return const _Details(null, null, null, null);
+    return const _Details(null, null, null, null, []);
   }
   final node = j[appid];
-  if (node is! Map || node['success'] != true) return const _Details(null, null, null, null);
+  if (node is! Map || node['success'] != true) {
+    return const _Details(null, null, null, null, []);
+  }
   final data = node['data'];
-  if (data is! Map) return const _Details(null, null, null, null);
+  if (data is! Map) return const _Details(null, null, null, null, []);
 
   final meta = data['metacritic'];
   final req = data['pc_requirements'];
+  // 宣传图 + 前 6 张游戏截图：App 端实时抓不到 Steam 时也能用这份兜底展示
+  final media = <String>[
+    if (data['header_image'] != null) '${data['header_image']}',
+    ...((data['screenshots'] as List? ?? const [])
+        .take(6)
+        .map((e) => e is Map ? '${e['path_full'] ?? ''}' : '')),
+  ].where((u) => u.isNotEmpty).toSet().toList();
   return _Details(
     meta is Map ? int.tryParse('${meta['score'] ?? ''}') : null,
     '${data['name'] ?? ''}'.trim().isEmpty ? null : '${data['name']}'.trim(),
     req is Map ? parseReq(req['minimum']?.toString()) : null,
     req is Map ? parseReq(req['recommended']?.toString()) : null,
+    media,
   );
 }
 
@@ -312,6 +323,11 @@ Map<String, dynamic> keepOld(Map<String, dynamic> row, Map<String, dynamic>? old
   for (final k in keys) {
     if (row[k] == null && old[k] != null) row[k] = old[k];
   }
+  // 图片列表：这次没抓到（空）就沿用上次的
+  final m = row['media'];
+  if ((m is! List || m.isEmpty) && old['media'] is List && (old['media'] as List).isNotEmpty) {
+    row['media'] = old['media'];
+  }
   return row;
 }
 
@@ -376,6 +392,7 @@ Future<void> main(List<String> args) async {
       'review_scope': rv.scope,
       'min_req': minReq,
       'rec_req': recReq,
+      'media': det.media,
       if (manual.containsKey(g.title)) 'manual': manual[g.title],
     }, prev[g.title]));
   }

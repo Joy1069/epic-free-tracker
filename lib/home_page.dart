@@ -45,7 +45,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   FreeFeed feed = const FreeFeed();
   bool _loading = true;
   final Map<String, GameInfo> _enriched = {};
@@ -56,14 +56,30 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.state.addListener(_onState);
     _init();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.state.removeListener(_onState);
     super.dispose();
+  }
+
+  /// 从后台回到前台时：重新拉一次限免列表和远程预计算数据（图片 / 中文名 / 配置可能已补齐）
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refresh();
+      _checkStoreUpdate();
+    }
+  }
+
+  Future<void> _checkStoreUpdate() async {
+    final fresh = await _store.checkUpdate();
+    if (fresh != null && mounted) setState(() => _store = fresh);
   }
 
   void _onState() {
@@ -74,6 +90,8 @@ class _HomePageState extends State<HomePage> {
     // 构建期预计算的数据：评分 / 好评率 / 口碑，先拿到再显示，不依赖实时网络
     final store = await EnrichStore.load();
     if (mounted) setState(() => _store = store);
+    // 打开时静默拉一次远程最新数据（不阻塞首屏；没更新或网络失败都不影响已有内容）
+    unawaited(_checkStoreUpdate());
     // 先读最近一次成功的本地缓存，避免冷启动先空一下
     final cached = await loadCachedFeed();
     if (!mounted) return;
@@ -223,6 +241,10 @@ class _HomePageState extends State<HomePage> {
     }
     if (g.img.isNotEmpty && !media.contains(g.img)) media.add(g.img);
     for (final u in (c?.media ?? const <String>[])) {
+      if (u.isNotEmpty && !media.contains(u)) media.add(u);
+    }
+    // 实时抓不到 Steam 时（比如刚换新的凌晨），用远程预计算里的宣传图 + 截图兜底
+    for (final u in (pre?.media ?? const <String>[])) {
       if (u.isNotEmpty && !media.contains(u)) media.add(u);
     }
 
