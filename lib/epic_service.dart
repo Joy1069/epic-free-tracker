@@ -73,6 +73,18 @@ List<FreeGame> _parse(Map<String, dynamic> json) {
         break;
       }
     }
+    // 零点刚过时 Epic 后端偶尔还没把已开始的档期从 upcoming 挪到 current：
+    // 把「开始时间已到且尚未结束」的 upcoming 档期也视作当前可领，避免换新瞬间漏掉新游戏。
+    if (curWin == null) {
+      for (final w in up) {
+        final s = dt(w['startDate']);
+        final en = dt(w['endDate']);
+        if (s != null && en != null && !now.isBefore(s) && now.isBefore(en)) {
+          curWin = w;
+          break;
+        }
+      }
+    }
     Map<String, dynamic>? upWin;
     for (final w in up) {
       final s = dt(w['startDate']);
