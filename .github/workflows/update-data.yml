@@ -127,13 +127,8 @@ jobs:
         run: |
           existing=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search '数据更新失败 in:title' --json number --jq 'length')
           if [ "$existing" = "0" ]; then
-            gh issue create -R "$GITHUB_REPOSITORY" \
-              --title "数据更新失败 $(date -u +%F)" \
-              --body "update-free-games-data 工作流运行失败，限免数据可能没有更新。
-
-查看日志：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
-
-（下一次成功运行后本 Issue 会自动关闭）"
+            body=$(printf 'update-free-games-data 工作流运行失败，限免数据可能没有更新。\n\n查看日志：%s/%s/actions/runs/%s\n\n（下一次成功运行后本 Issue 会自动关闭）' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+            gh issue create -R "$GITHUB_REPOSITORY" --title "数据更新失败 $(date -u +%F)" --body "$body"
           else
             echo "已有未关闭的失败 Issue，不重复创建。"
           fi
