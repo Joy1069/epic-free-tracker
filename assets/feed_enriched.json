@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "generated_at": "2027-01-01T00:22:30.423595Z",
+  "generated_at": "2027-01-01T00:45:56.288267Z",
   "source": "Epic freeGamesPromotions + Steam storesearch/appdetails/storepage/appreviews/在线人数 + SteamSpy + Steam Deck + OpenCritic(尽力而为)",
   "games": [
     {
@@ -46,8 +46,8 @@
       "pros": null,
       "cons": null,
       "zh_support": "text",
-      "avg_playtime_min": null,
-      "ccu": 1714,
+      "avg_playtime_min": 1655,
+      "ccu": 1711,
       "has_demo": false,
       "release_year": 2023,
       "early_access": false,
