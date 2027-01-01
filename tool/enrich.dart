@@ -23,6 +23,11 @@ const String _steamDetails = 'https://store.steampowered.com/api/appdetails';
 const String _steamPage = 'https://store.steampowered.com/app';
 const String _ocSearch = 'https://api.opencritic.com/api/game/search';
 const String _ocGame = 'https://api.opencritic.com/api/game';
+const String _steamSpy = 'https://steamspy.com/api.php';
+const String _steamCcu =
+    'https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/';
+const String _steamReviews = 'https://store.steampowered.com/appreviews';
+const String _steamDeck = 'https://store.steampowered.com/saleaction/ajaxgetdeckappcompatibilityreport';
 
 const String _outPath = 'assets/feed_enriched.json';
 const String _docsPath = 'docs/feed_enriched.json';
@@ -214,7 +219,32 @@ class _Details {
   final _Req? minReq;
   final _Req? recReq;
   final List<String> media;
-  const _Details(this.ok, this.metacritic, this.name, this.minReq, this.recReq, this.media);
+  final String? zhSupport;
+  final List<String> features;
+  final int? releaseYear;
+  final bool? earlyAccess;
+  final bool? hasDemo;
+  final double? finalCny;
+  final int? discountPct;
+  final String intro;
+  final List<String> tags;
+  const _Details(
+    this.ok,
+    this.metacritic,
+    this.name,
+    this.minReq,
+    this.recReq,
+    this.media, {
+    this.zhSupport,
+    this.features = const [],
+    this.releaseYear,
+    this.earlyAccess,
+    this.hasDemo,
+    this.finalCny,
+    this.discountPct,
+    this.intro = '',
+    this.tags = const [],
+  });
 }
 
 const _Details _noDetails = _Details(false, null, null, null, null, []);
@@ -242,6 +272,93 @@ Future<_Details> fetchDetails(String appid) async {
         .take(6)
         .map((e) => e is Map ? '${e['path_full'] ?? ''}' : '')),
   ].where((u) => u.isNotEmpty).toSet().toList();
+  // 中文支持：Steam 用 <strong>*</strong> 标注「具有完全音频支持的语言」
+  String? zhSupport;
+  final langs = '${data['supported_languages'] ?? ''}';
+  if (langs.trim().isNotEmpty) {
+    final lower = langs.toLowerCase();
+    final hasZh = langs.contains('简体中文') ||
+        langs.contains('繁体中文') ||
+        lower.contains('simplified chinese') ||
+        lower.contains('traditional chinese');
+    if (!hasZh) {
+      zhSupport = 'none';
+    } else {
+      final audioRe = RegExp(
+          r'(简体中文|繁体中文|Simplified Chinese|Traditional Chinese)\s*(?:<strong>)?\*',
+          caseSensitive: false);
+      zhSupport = audioRe.hasMatch(langs) ? 'audio' : 'text';
+    }
+  }
+
+  // 玩法 / 人数 / 手柄：用 Steam 分类 id，避免语言差异
+  final catIds = <int>{};
+  for (final c in (data['categories'] as List? ?? const [])) {
+    if (c is Map) {
+      final id = int.tryParse('${c['id']}');
+      if (id != null) catIds.add(id);
+    }
+  }
+  final features = <String>[];
+  if (catIds.contains(2)) features.add('单人');
+  if (catIds.contains(38)) {
+    features.add('在线合作');
+  } else if (catIds.contains(9)) {
+    features.add('合作');
+  }
+  if (catIds.contains(39) || catIds.contains(24)) features.add('本地/同屏合作');
+  if (catIds.contains(36)) {
+    features.add('在线多人');
+  } else if (catIds.contains(1)) {
+    features.add('多人');
+  }
+  if (catIds.contains(28)) {
+    features.add('手柄完全支持');
+  } else if (catIds.contains(18)) {
+    features.add('部分支持手柄');
+  }
+
+  // 类型标签 & 是否抢先体验
+  final tags = <String>[];
+  var early = false;
+  for (final g in (data['genres'] as List? ?? const [])) {
+    if (g is! Map) continue;
+    final desc = '${g['description'] ?? ''}'.trim();
+    if (desc.isNotEmpty) tags.add(desc);
+    final gid = '${g['id'] ?? ''}';
+    final dl = desc.toLowerCase();
+    if (gid == '70' || dl.contains('early access') || desc.contains('抢先体验')) {
+      early = true;
+    }
+  }
+
+  int? releaseYear;
+  final rel = data['release_date'];
+  if (rel is Map) {
+    final ym = RegExp(r'(19|20)\d{2}').firstMatch('${rel['date'] ?? ''}');
+    if (ym != null) releaseYear = int.tryParse(ym.group(0)!);
+  }
+
+  // Steam appdetails 对没有 Demo 的游戏通常省略 demos 字段；仅按实际返回判断
+  bool? hasDemo;
+  if (data.containsKey('demos')) {
+    hasDemo = data['demos'] is List && (data['demos'] as List).isNotEmpty;
+  } else if ('${data['type'] ?? ''}' == 'game') {
+    hasDemo = false;
+  }
+
+  double? finalCny;
+  int? discountPct;
+  final price = data['price_overview'];
+  if (price is Map) {
+    final fin = price['final'];
+    if (fin is num) finalCny = double.parse((fin / 100).toStringAsFixed(2));
+    final disc = price['discount_percent'];
+    if (disc is num) discountPct = disc.toInt();
+  }
+
+  final intro = '${data['short_description'] ?? ''}'.trim();
+
   return _Details(
     true,
     meta is Map ? int.tryParse('${meta['score'] ?? ''}') : null,
@@ -249,7 +366,192 @@ Future<_Details> fetchDetails(String appid) async {
     req is Map ? parseReq(req['minimum']?.toString()) : null,
     req is Map ? parseReq(req['recommended']?.toString()) : null,
     media,
+    zhSupport: zhSupport,
+    features: features,
+    releaseYear: releaseYear,
+    earlyAccess: early,
+    hasDemo: hasDemo,
+    finalCny: finalCny,
+    discountPct: discountPct,
+    intro: intro,
+    tags: tags.take(4).toList(),
   );
+}
+
+/// 热度 / 时长 / Steam Deck 兼容等「锦上添花」的数据：任一失败都返回 null，不阻塞主流程
+class _Stats {
+  final int? ccu;
+  final int? avgPlaytimeMin;
+  final String? deck;
+  const _Stats(this.ccu, this.avgPlaytimeMin, this.deck);
+}
+
+
+Future<Map<String, dynamic>?> _getJsonOnce(String url,
+    {Map<String, String>? headers, int timeoutSec = 10}) async {
+  try {
+    final r = await http
+        .get(Uri.parse(url), headers: {..._ua, ...?headers})
+        .timeout(Duration(seconds: timeoutSec));
+    if (r.statusCode != 200) return null;
+    final decoded = jsonDecode(utf8.decode(r.bodyBytes));
+    return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<int?> _fetchCcu(String appid) async {
+  final j = await _getJsonOnce('$_steamCcu?appid=$appid&format=json', timeoutSec: 8);
+  final resp = j?['response'];
+  if (resp is Map && resp['player_count'] is num) {
+    return (resp['player_count'] as num).toInt();
+  }
+  return null;
+}
+
+Future<int?> _fetchSteamSpyMinutes(String appid) async {
+  final j = await _getJsonOnce('$_steamSpy?request=appdetails&appid=$appid', timeoutSec: 8);
+  final avg = j?['average_forever'];
+  if (avg is num && avg > 0) return avg.toInt();
+  return null;
+}
+
+Future<int?> _fetchReviewPlaytimeMedian(String appid) async {
+  final j = await _getJsonOnce(
+    '$_steamReviews/$appid?json=1&num_per_page=100&language=all&purchase_type=all&filter=all',
+    timeoutSec: 10,
+    headers: {'Cookie': 'birthtime=283996801; wants_mature_content=1'},
+  );
+  final reviews = j?['reviews'];
+  if (reviews is! List) return null;
+  final mins = <int>[];
+  for (final r in reviews) {
+    if (r is! Map) continue;
+    final a = r['author'];
+    if (a is! Map) continue;
+    final pt = a['playtime_forever'];
+    if (pt is num && pt > 0) mins.add(pt.toInt());
+  }
+  if (mins.isEmpty) return null;
+  mins.sort();
+  return mins[mins.length ~/ 2];
+}
+
+Future<String?> _fetchDeckCompat(String appid) async {
+  final j = await _getJsonOnce(
+    '$_steamDeck?nAppID=$appid&l=schinese&cc=cn',
+    timeoutSec: 8,
+    headers: {'Referer': '$_steamPage/$appid/'},
+  );
+  if (j == null) return null;
+  final tokens = <String>[];
+  void walk(Object? v) {
+    if (v is Map) {
+      for (final e in v.entries) {
+        if (e.key.toString().toLowerCase().contains('token') && e.value != null) {
+          tokens.add('${e.value}'.toLowerCase());
+        }
+        walk(e.value);
+      }
+    } else if (v is List) {
+      for (final e in v) {
+        walk(e);
+      }
+    }
+  }
+  walk(j);
+  final joined = tokens.join(' ');
+  if (joined.contains('unsupported')) return 'unsupported';
+  if (joined.contains('verified')) return 'verified';
+  if (joined.contains('playable')) return 'playable';
+  return null;
+}
+
+Future<_Stats> fetchStats(String appid) async {
+  final ccu = await _fetchCcu(appid);
+  await Future.delayed(const Duration(milliseconds: 150));
+  final deck = await _fetchDeckCompat(appid);
+  await Future.delayed(const Duration(milliseconds: 150));
+  int? avg = await _fetchSteamSpyMinutes(appid);
+  if (avg == null) {
+    await Future.delayed(const Duration(milliseconds: 150));
+    avg = await _fetchReviewPlaytimeMedian(appid);
+  }
+  return _Stats(ccu, avg, deck);
+}
+
+/// 从 Steam 好评 / 差评英文评测里提取高频实词，作为「好评焦点 / 差评焦点」前 3。
+/// 拿不到评测（例如接口被限流）时返回空列表，不臆造关键词。
+const Set<String> _stopWords = {
+  'the', 'and', 'for', 'you', 'that', 'this', 'with', 'have', 'are', 'but', 'not',
+  'was', 'they', 'all', 'can', 'just', 'get', 'like', 'one', 'out', 'even', 'still',
+  'game', 'games', 'play', 'playing', 'played', 'really', 'very', 'much', 'more',
+  'when', 'what', 'your', 'from', 'its', 'dont', 'cant', 'will', 'would', 'could',
+  'should', 'about', 'there', 'their', 'then', 'than', 'them', 'been', 'being',
+  'were', 'had', 'has', 'how', 'who', 'why', 'into', 'over', 'only', 'also', 'some',
+  'any', 'because', 'after', 'before', 'does', 'did', 'doing', 'too', 'off', 'own',
+  'same', 'such', 'once', 'here', 'each', 'both', 'few', 'most', 'other', 'which',
+  'while', 'where', 'up', 'down', 'yes', 'so', 'if', 'or', 'on', 'in', 'to', 'of',
+  'a', 'an', 'is', 'it', 'be', 'as', 'at', 'by', 'my', 'me', 'we', 'us', 'he', 'she',
+  'him', 'her', 'his', 'do', 'make', 'makes', 'made', 'time', 'times', 'thing',
+  'things', 'people', 'buy', 'buying', 'bought', 'worth', 'good', 'bad', 'great',
+  'best', 'better', 'love', 'hate', 'fun', 'funny', 'new', 'old', 'day', 'days',
+  'hours', 'hour', 'first', 'last', 'back', 'now', 'way', 'want', 'wants', 'wanted',
+  'need', 'needs', 'know', 'think', 'see', 'look', 'looking', 'go', 'going', 'got',
+  'give', 'given', 'take', 'takes', 'try', 'tried', 'trying', 'use', 'used', 'using',
+  'work', 'works', 'working', 'well', 'right', 'sure', 'say', 'said', 'man',
+  'lot', 'bit', 'two', 'three', 'every', 'never', 'always', 'again', 'around', 'through',
+};
+
+class _Keywords {
+  final List<String> good;
+  final List<String> bad;
+  const _Keywords(this.good, this.bad);
+}
+
+const _Keywords _noKeywords = _Keywords([], []);
+
+Future<List<String>> _topReviewWords(String appid, String type, String title) async {
+  final j = await _getJsonOnce(
+    '$_steamReviews/$appid?json=1&num_per_page=100&language=english&purchase_type=all&filter=all&review_type=$type',
+    timeoutSec: 9,
+    headers: {'Cookie': 'birthtime=283996801; wants_mature_content=1'},
+  );
+  final reviews = j?['reviews'];
+  if (reviews is! List) return const [];
+  final titleWords = title
+      .toLowerCase()
+      .split(RegExp(r'[^a-z0-9]+'))
+      .where((w) => w.length >= 3)
+      .toSet();
+  final counts = <String, int>{};
+  for (final r in reviews) {
+    if (r is! Map) continue;
+    final text = '${r['review'] ?? ''}'.toLowerCase();
+    for (final m in RegExp(r"[a-z][a-z'-]{2,}").allMatches(text)) {
+      final w = m.group(0)!.replaceAll(RegExp(r"^['-]+|['-]+$"), '');
+      if (w.length < 3 || _stopWords.contains(w) || titleWords.contains(w)) continue;
+      counts[w] = (counts[w] ?? 0) + 1;
+    }
+  }
+  if (counts.isEmpty) return const [];
+  final list = counts.entries.where((e) => e.value >= 2).toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  if (list.isEmpty) return const [];
+  return list
+      .take(3)
+      .map((e) => e.key.isEmpty ? e.key : '${e.key[0].toUpperCase()}${e.key.substring(1)}')
+      .toList();
+}
+
+Future<_Keywords> fetchReviewKeywords(String appid, String title) async {
+  final bad = await _topReviewWords(appid, 'negative', title);
+  if (bad.isEmpty) return _noKeywords;
+  await Future.delayed(const Duration(milliseconds: 120));
+  final good = await _topReviewWords(appid, 'positive', title);
+  if (good.isEmpty) return _Keywords(const [], bad);
+  return _Keywords(good, bad);
 }
 
 /// 从商店页 HTML 抠好评率。
@@ -457,14 +759,18 @@ Map<String, dynamic> keepOld(Map<String, dynamic> row, Map<String, dynamic>? old
     'title_zh', 'steam_appid', 'metacritic', 'oc_score', 'oc_count',
     'review_pct', 'review_desc', 'review_count', 'review_scope',
     'recent_pct', 'recent_desc', 'min_req', 'rec_req',
+    'zh_support', 'avg_playtime_min', 'has_demo', 'release_year', 'early_access',
+    'deck', 'steam_final_cny', 'steam_discount_pct', 'intro',
   ];
   for (final k in keys) {
     if (row[k] == null && old[k] != null) row[k] = old[k];
   }
   // 列表字段：这次没抓到（空）就沿用上次的
-  final m = row['media'];
-  if ((m is! List || m.isEmpty) && old['media'] is List && (old['media'] as List).isNotEmpty) {
-    row['media'] = old['media'];
+  for (final k in const ['media', 'pros', 'cons', 'features', 'tags']) {
+    final m = row[k];
+    if ((m is! List || m.isEmpty) && old[k] is List && (old[k] as List).isNotEmpty) {
+      row[k] = old[k];
+    }
   }
   return row;
 }
@@ -546,7 +852,13 @@ Future<void> main(List<String> args) async {
     final oc = await fetchOpenCritic(g.title);
     await Future.delayed(const Duration(milliseconds: 250));
 
+    stdout.writeln('    获取在线人数 / 平均时长 / Steam Deck 兼容 / 评测关键词（尽力而为）…');
+    final stats = await fetchStats(appid);
+    final keywords = await fetchReviewKeywords(appid, g.title);
+
     final m = manual[g.title];
+    final manualPros = m?['pros'];
+    final manualCons = m?['cons'];
     final titleZh = (m?['title_zh'] as String?)?.trim().isNotEmpty == true
         ? (m!['title_zh'] as String)
         : (det.name ?? hit.name ?? page.name);
@@ -571,6 +883,20 @@ Future<void> main(List<String> args) async {
       'min_req': minReq,
       'rec_req': recReq,
       'media': det.media,
+      'pros': manualPros is List ? manualPros : (keywords.good.isEmpty ? null : keywords.good),
+      'cons': manualCons is List ? manualCons : (keywords.bad.isEmpty ? null : keywords.bad),
+      'zh_support': det.zhSupport,
+      'avg_playtime_min': stats.avgPlaytimeMin,
+      'ccu': stats.ccu,
+      'has_demo': det.hasDemo,
+      'release_year': det.releaseYear,
+      'early_access': det.earlyAccess,
+      'features': det.features,
+      'deck': stats.deck,
+      'steam_final_cny': det.finalCny,
+      'steam_discount_pct': det.discountPct,
+      'intro': det.intro,
+      'tags': det.tags,
       if (manual.containsKey(g.title)) 'manual': manual[g.title],
     }, prev[g.title]);
 
@@ -589,15 +915,21 @@ Future<void> main(List<String> args) async {
         '${row['recent_desc'] ?? ''}');
     stdout.writeln('    配置=${row['min_req'] != null ? '有最低' : '无最低'} / ${row['rec_req'] != null ? '有推荐' : '无推荐'}  '
         '图片=$mediaCount 张  缺失=${missing.isEmpty ? '无' : missing.join(',')}');
+    stdout.writeln('    中文支持=${row['zh_support'] ?? '-'}  特征=${(row['features'] as List?)?.join('/') ?? '-'}  '
+        '在线=${row['ccu'] ?? '-'}  均时长=${row['avg_playtime_min'] ?? '-'}min  '
+        'Deck=${row['deck'] ?? '-'}  Demo=${row['has_demo'] ?? '-'}  '
+        '发售=${row['release_year'] ?? '-'}${row['early_access'] == true ? ' 抢先体验' : ''}  '
+        '差评焦点=${(row['cons'] as List?)?.join('/') ?? '-'}');
 
     rows.add(row);
   }
 
   final history = buildHistory(prevJson, rows);
   final payload = {
-    'schema_version': 2,
+    'schema_version': 3,
     'generated_at': DateTime.now().toUtc().toIso8601String(),
-    'source': 'Epic freeGamesPromotions + Steam storesearch/appdetails/storepage + OpenCritic(尽力而为)',
+    'source':
+        'Epic freeGamesPromotions + Steam storesearch/appdetails/storepage/appreviews/在线人数 + SteamSpy + Steam Deck + OpenCritic(尽力而为)',
     'games': rows,
     'history': history,
   };

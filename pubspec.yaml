@@ -1,7 +1,7 @@
 name: epic_free
 description: "Epic 每日免费游戏判断器：看免费游戏、原价、评分与口碑关键词，并对比自己电脑能不能跑。"
 publish_to: 'none'
-version: 1.0.7+8
+version: 1.1.0+9
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -12,6 +12,7 @@ dependencies:
     sdk: flutter
   flutter_cache_manager: ^3.6.0
   http: ^1.2.2
+  path_provider: ^2.1.7
   share_plus: ^13.3.1
   shared_preferences: ^2.2.3
   url_launcher: ^6.2.6

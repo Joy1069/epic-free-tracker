@@ -1,7 +1,7 @@
 {
-  "schema_version": 2,
-  "generated_at": "2026-12-31T19:57:46.738493Z",
-  "source": "Epic freeGamesPromotions + Steam storesearch/appdetails/storepage + OpenCritic(尽力而为)",
+  "schema_version": 3,
+  "generated_at": "2027-01-01T00:22:30.423595Z",
+  "source": "Epic freeGamesPromotions + Steam storesearch/appdetails/storepage/appreviews/在线人数 + SteamSpy + Steam Deck + OpenCritic(尽力而为)",
   "games": [
     {
       "title": "PAYDAY 3",
@@ -42,6 +42,29 @@
         "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1272080/a67dd2ca11fe6a25e62ae18b9baee361b7f07268/ss_a67dd2ca11fe6a25e62ae18b9baee361b7f07268.1920x1080.jpg?t=1797524403",
         "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1272080/6f4c97dca0102da8bb425974f6ef22d42a28cf33/ss_6f4c97dca0102da8bb425974f6ef22d42a28cf33.1920x1080.jpg?t=1797524403",
         "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1272080/a84f8526f6601a2d86de68136b140287f2243289/ss_a84f8526f6601a2d86de68136b140287f2243289.1920x1080.jpg?t=1797524403"
+      ],
+      "pros": null,
+      "cons": null,
+      "zh_support": "text",
+      "avg_playtime_min": null,
+      "ccu": 1714,
+      "has_demo": false,
+      "release_year": 2023,
+      "early_access": false,
+      "features": [
+        "单人",
+        "在线合作",
+        "多人",
+        "部分支持手柄"
+      ],
+      "deck": "verified",
+      "steam_final_cny": 51.0,
+      "steam_discount_pct": 50,
+      "intro": "《PAYDAY 3》是一款支持1至4人合作的第一人称射击游戏，也是终极的抢劫幻想，故事发生在世界上最具标志性的城市。悄无声息地消失，或在枪林弹雨中杀出重围，无论哪种方式，你都能带着战利品全身而退。",
+      "tags": [
+        "动作",
+        "冒险",
+        "角色扮演"
       ],
       "missing": []
     }

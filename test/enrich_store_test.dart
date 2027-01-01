@@ -77,4 +77,53 @@ void main() {
     expect(s.history, isEmpty);
     expect(s.forTitle('X')!.missing, isEmpty);
   });
+
+  test('解析 schema v3 决策/热度/简介字段，旧数据缺省为 null/空', () {
+    const v3 = '''
+{
+  "schema_version": 3,
+  "generated_at": "2027-01-01T04:00:00Z",
+  "games": [
+    {
+      "title": "PAYDAY 3",
+      "steam_appid": 1272080,
+      "zh_support": "text",
+      "avg_playtime_min": 600,
+      "ccu": 1723,
+      "has_demo": false,
+      "release_year": 2023,
+      "early_access": false,
+      "features": ["单人", "在线合作", "手柄完全支持"],
+      "deck": "verified",
+      "steam_final_cny": 102.0,
+      "steam_discount_pct": 0,
+      "intro": "一款合作射击游戏。",
+      "tags": ["动作", "冒险"],
+      "pros": ["Coop"],
+      "cons": ["Server", "Matchmaking", "Dlc"]
+    }
+  ]
+}
+''';
+    final s = EnrichStore.parse(v3)!;
+    final e = s.forTitle('PAYDAY 3')!;
+    expect(e.zhSupport, 'text');
+    expect(e.avgPlaytimeMin, 600);
+    expect(e.ccu, 1723);
+    expect(e.hasDemo, isFalse);
+    expect(e.releaseYear, 2023);
+    expect(e.earlyAccess, isFalse);
+    expect(e.features, ['单人', '在线合作', '手柄完全支持']);
+    expect(e.deck, 'verified');
+    expect(e.steamFinalCny, 102.0);
+    expect(e.steamDiscountPct, 0);
+    expect(e.intro, '一款合作射击游戏。');
+    expect(e.tags, ['动作', '冒险']);
+    expect(e.cons.length, 3);
+
+    final old = EnrichStore.parse(_sample)!.forTitle("Another Crab's Treasure")!;
+    expect(old.zhSupport, isNull);
+    expect(old.features, isEmpty);
+    expect(old.intro, '');
+  });
 }

@@ -86,6 +86,7 @@ jobs:
               d.pop('generated_at', None)
               for g in d.get('games', []):
                   g.pop('review_count', None)
+                  g.pop('ccu', None)  # 在线人数每次抓取都变，不单独触发提交，避免刷屏
               return d
 
           if core(old) == core(new):

@@ -43,6 +43,39 @@ class EnrichEntry {
   final List<String> cons;
   final List<String> media;
 
+  // —— schema v3 决策辅助字段（均为可选，旧数据缺失时自动隐藏对应标签）——
+  /// 中文支持：audio 中文语音 / text 仅界面字幕 / none 无中文 / null 未知
+  final String? zhSupport;
+
+  /// 评测玩家平均游戏时长（分钟，构建期尽力而为）
+  final int? avgPlaytimeMin;
+
+  /// 构建期统计的 Steam 当前在线人数
+  final int? ccu;
+
+  /// 是否有试玩版 Demo
+  final bool? hasDemo;
+
+  /// 发售年份
+  final int? releaseYear;
+
+  /// 是否抢先体验
+  final bool? earlyAccess;
+
+  /// 玩法/操作特征：单人、在线合作、多人、手柄支持等
+  final List<String> features;
+
+  /// Steam Deck 兼容：verified / playable / unsupported / null 未知
+  final String? deck;
+
+  /// Steam 当前售价（人民币元）与折扣百分比
+  final double? steamFinalCny;
+  final int? steamDiscountPct;
+
+  /// 构建期缓存的一句话简介与类型标签（实时抓取失败时兜底）
+  final String intro;
+  final List<String> tags;
+
   /// 构建期抓取失败、之后会自动重试补全的字段（如 steam_match / details / review / title_zh）
   final List<String> missing;
 
@@ -63,6 +96,18 @@ class EnrichEntry {
     this.pros = const [],
     this.cons = const [],
     this.media = const [],
+    this.zhSupport,
+    this.avgPlaytimeMin,
+    this.ccu,
+    this.hasDemo,
+    this.releaseYear,
+    this.earlyAccess,
+    this.features = const [],
+    this.deck,
+    this.steamFinalCny,
+    this.steamDiscountPct,
+    this.intro = '',
+    this.tags = const [],
     this.missing = const [],
   });
 
@@ -84,6 +129,23 @@ class EnrichEntry {
       return s.isEmpty ? null : s;
     }
 
+    bool? asBool(Object? v) {
+      if (v is bool) return v;
+      if (v is num) return v != 0;
+      if (v is String) {
+        final t = v.trim().toLowerCase();
+        if (t == 'true' || t == '1') return true;
+        if (t == 'false' || t == '0') return false;
+      }
+      return null;
+    }
+
+    double? asDouble(Object? v) {
+      if (v is num) return v.toDouble();
+      if (v is String) return double.tryParse(v.trim());
+      return null;
+    }
+
     return EnrichEntry(
       title: '${j['title'] ?? ''}'.trim(),
       steamAppid: asInt(j['steam_appid']),
@@ -101,6 +163,18 @@ class EnrichEntry {
       pros: asList(j['pros']),
       cons: asList(j['cons']),
       media: asList(j['media']),
+      zhSupport: asStr(j['zh_support']),
+      avgPlaytimeMin: asInt(j['avg_playtime_min']),
+      ccu: asInt(j['ccu']),
+      hasDemo: asBool(j['has_demo']),
+      releaseYear: asInt(j['release_year']),
+      earlyAccess: asBool(j['early_access']),
+      features: asList(j['features']),
+      deck: asStr(j['deck']),
+      steamFinalCny: asDouble(j['steam_final_cny']),
+      steamDiscountPct: asInt(j['steam_discount_pct']),
+      intro: asStr(j['intro']) ?? '',
+      tags: asList(j['tags']),
       missing: asList(j['missing']),
     );
   }
