@@ -43,8 +43,16 @@
         "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1272080/6f4c97dca0102da8bb425974f6ef22d42a28cf33/ss_6f4c97dca0102da8bb425974f6ef22d42a28cf33.1920x1080.jpg?t=1797524403",
         "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1272080/a84f8526f6601a2d86de68136b140287f2243289/ss_a84f8526f6601a2d86de68136b140287f2243289.1920x1080.jpg?t=1797524403"
       ],
-      "pros": null,
-      "cons": null,
+      "pros": [
+        "合作抢劫",
+        "枪战手感",
+        "美术氛围"
+      ],
+      "cons": [
+        "服务器与匹配",
+        "内容偏少",
+        "DLC 争议"
+      ],
       "zh_support": "text",
       "avg_playtime_min": 1655,
       "ccu": 1711,
@@ -66,7 +74,19 @@
         "冒险",
         "角色扮演"
       ],
-      "missing": []
+      "missing": [],
+      "manual": {
+        "pros": [
+          "合作抢劫",
+          "枪战手感",
+          "美术氛围"
+        ],
+        "cons": [
+          "服务器与匹配",
+          "内容偏少",
+          "DLC 争议"
+        ]
+      }
     }
   ],
   "history": [
