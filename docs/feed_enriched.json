@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "generated_at": "2027-01-02T01:23:47.465455Z",
+  "generated_at": "2027-01-02T19:52:20.465514Z",
   "source": "Epic freeGamesPromotions + Steam storesearch/appdetails/storepage/appreviews/在线人数 + SteamSpy + Steam Deck + OpenCritic(尽力而为)",
   "games": [
     {
@@ -16,7 +16,7 @@
       "review_desc": "多半差评",
       "review_count": 4396,
       "review_scope": "简体中文评测",
-      "recent_pct": 53,
+      "recent_pct": 54,
       "recent_desc": "褒贬不一",
       "min_req": {
         "os": "Windows 10",
@@ -55,7 +55,7 @@
       ],
       "zh_support": "text",
       "avg_playtime_min": 1198,
-      "ccu": 2594,
+      "ccu": 3797,
       "has_demo": false,
       "release_year": 2023,
       "early_access": false,
